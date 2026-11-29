@@ -35,6 +35,9 @@ export const OBLIGATORIOS = [
   [PRINCIPAL, [PRINCIPAL]], ['Pantalla', ['Pantalla']], ['Impresora', ['Impresora']], ['Gaveta', ['Gaveta']],
   ['Scanner', ['Scanner de mano', 'Scanner de mesón']],
 ];
+/** Textos que no son una serie real («Ilegible», «No presente»…): no se revisan como series repetidas. */
+const SIN_SERIE = new Set(['nopresente', 'ilegible', 'sinserie', 'notiene', 'na', 'sn', '']);
+export const esSerieReal = (s) => !SIN_SERIE.has((s || '').toLowerCase().replace(/[^a-z0-9ñ]/g, ''));
 export const esObligatorio = (comp) => OBLIGATORIOS.some(([, cs]) => cs.includes(comp));
 /** Series obligatorias que faltan: sin texto (ni «No presente») y sin foto de la serie. */
 export function faltantes(c) {

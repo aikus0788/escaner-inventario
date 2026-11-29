@@ -675,7 +675,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun seriesRepetidas(c: Caja): List<String> {
         val resultado = mutableListOf<String>()
-        val propias = c.piezas.filterValues { it.serie.isNotBlank() && !it.serie.equals(Caja.NO_PRESENTE, true) }
+        val propias = c.piezas.filterValues { Caja.esSerieReal(it.serie) }
         val vistas = mutableMapOf<String, String>()
         for ((nombre, p) in propias) {
             val s = p.serie.uppercase()

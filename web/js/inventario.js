@@ -3,7 +3,7 @@ import {
   $, el, db, aviso, elegir, confirmar, conEspera, pedirImagen, compartirArchivo, descargarArchivo, campoConLista, cabecera,
   hoy, aIso, deIso, comprimir, guardarFoto, leerFoto, limpiarFotos,
   CLIENTES, OTROS, REGIONES, POS, SSCO, RETIRO, INSTALACION, POR_TIPO, COMPONENTES, FOTOS_POS, etiqueta, fotosDe,
-  NO_PRESENTE, esObligatorio, faltantes,
+  NO_PRESENTE, esObligatorio, faltantes, esSerieReal,
 } from './base.js';
 import { leerEtiqueta } from './lector.js';
 import { escribirXlsx, hojasInventario, leerXlsx } from './xlsx.js';
@@ -254,7 +254,7 @@ export async function pantallaInventario(app) {
 
     const repetidas = [];
     for (const [n, p] of Object.entries(c.piezas)) {
-      if (!p.serie || p.serie.toLowerCase() === NO_PRESENTE.toLowerCase()) continue;
+      if (!esSerieReal(p.serie)) continue;
       const otra = cajas.find((o) => o.id !== c.id && Object.values(o.piezas || {}).some((q) => (q.serie || '').toLowerCase() === p.serie.toLowerCase()));
       if (otra) repetidas.push(`${p.serie} (${etiqueta(n, c.tipo)}) · ya está en ${otra.tipo} ${otra.numeroPos || ''} ${otra.ubicacion || ''}`.replace(/ +/g, ' ').trim());
     }

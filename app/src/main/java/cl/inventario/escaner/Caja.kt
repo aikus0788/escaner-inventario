@@ -66,6 +66,11 @@ data class Caja(
         /** Texto para una serie que el equipo no tiene: cuenta como campo completo. */
         const val NO_PRESENTE = "No presente"
 
+        /** Textos que no son una serie real («Ilegible», «No presente»…): no se revisan como series repetidas. */
+        private val SIN_SERIE = setOf("nopresente", "ilegible", "sinserie", "notiene", "na", "sn", "")
+
+        fun esSerieReal(serie: String) = serie.lowercase().filter { it.isLetterOrDigit() } !in SIN_SERIE
+
         /**
          * Series obligatorias: POS/SSCO, pantalla, impresora, gaveta y scanner (cualquiera de los dos).
          * Solo se piden las que corresponden al tipo de caja (el SSCO no tiene gaveta).

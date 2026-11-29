@@ -22,6 +22,10 @@ class ObligatoriosTest {
         )
         assertEquals(listOf("Gaveta"), Caja.faltantes(c))
         // El modelo solo no basta.
+        // «Ilegible» y «No presente» no son series reales (no se avisan como repetidas).
+        org.junit.Assert.assertFalse(Caja.esSerieReal("ILEGIBLE"))
+        org.junit.Assert.assertFalse(Caja.esSerieReal("No presente"))
+        org.junit.Assert.assertTrue(Caja.esSerieReal("41A2B3C"))
         assertEquals(listOf("SSCO", "Pantalla", "Impresora", "Scanner"), Caja.faltantes(caja(Caja.SSCO, mapOf(Caja.PRINCIPAL to Pieza("SS90", "")))))
     }
 }
