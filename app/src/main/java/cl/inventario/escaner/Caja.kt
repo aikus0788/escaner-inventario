@@ -70,13 +70,15 @@ data class Caja(
          * Series obligatorias: POS/SSCO, pantalla, impresora, gaveta y scanner (cualquiera de los dos).
          * Solo se piden las que corresponden al tipo de caja (el SSCO no tiene gaveta).
          */
-        val OBLIGATORIOS: List<Pair<String, List<String>>> = listOf(
+        val OBLIGATORIOS: List<Pair<String, List<String>>> by lazy {
+            listOf(
             PRINCIPAL to listOf(PRINCIPAL),
             "Pantalla" to listOf("Pantalla"),
             "Impresora" to listOf("Impresora"),
             "Gaveta" to listOf("Gaveta"),
             "Scanner" to listOf("Scanner de mano", "Scanner de mesón"),
-        )
+            )
+        }
 
         fun esObligatorio(componente: String) = OBLIGATORIOS.any { componente in it.second }
 
