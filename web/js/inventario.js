@@ -3,6 +3,7 @@ import {
   $, el, db, aviso, elegir, confirmar, conEspera, pedirImagen, compartirArchivo, descargarArchivo, campoConLista, cabecera,
   hoy, aIso, deIso, comprimir, guardarFoto, leerFoto, limpiarFotos,
   CLIENTES, OTROS, REGIONES, POS, SSCO, RETIRO, INSTALACION, POR_TIPO, COMPONENTES, FOTOS_POS, etiqueta, fotosDe,
+  NO_PRESENTE, esObligatorio, faltantes,
 } from './base.js';
 import { leerEtiqueta } from './lector.js';
 import { escribirXlsx, hojasInventario, leerXlsx } from './xlsx.js';
@@ -85,7 +86,13 @@ export async function pantallaInventario(app) {
     const clave = `${nombre}|${campo}`;
     estado.addEventListener('click', () => mostrarOpciones(clave, input, estado));
     const boton = el('button', { class: 'camara', type: 'button', 'aria-label': `Foto de ${campo}`, onclick: () => leerFoto_(clave, input, estado) }, '📷');
-    return { input, estado, nodo: el('div', {}, el('div', { class: 'fila' }, el('div', { class: 'campo' }, input), boton), estado) };
+    // Serie obligatoria: se marca y se puede dejar como «No presente» si el equipo no tiene serie.
+    const obligatorio = campo === 'serie' && esObligatorio(nombre);
+    if (obligatorio) input.placeholder = 'N° de serie (obligatorio)';
+    const noPresente = obligatorio
+      ? el('button', { class: 'boton-texto gris', type: 'button', style: 'padding:4px 0;font-size:13px', onclick: () => { input.value = NO_PRESENTE; estado.hidden = true; } }, 'Sin serie → «No presente»')
+      : null;
+    return { input, estado, nodo: el('div', {}, el('div', { class: 'fila' }, el('div', { class: 'campo' }, input), boton), estado, noPresente) };
   }
 
   async function leerFoto_(clave, input, estado) {
@@ -247,7 +254,7 @@ export async function pantallaInventario(app) {
 
     const repetidas = [];
     for (const [n, p] of Object.entries(c.piezas)) {
-      if (!p.serie) continue;
+      if (!p.serie || p.serie.toLowerCase() === NO_PRESENTE.toLowerCase()) continue;
       const otra = cajas.find((o) => o.id !== c.id && Object.values(o.piezas || {}).some((q) => (q.serie || '').toLowerCase() === p.serie.toLowerCase()));
       if (otra) repetidas.push(`${p.serie} (${etiqueta(n, c.tipo)}) · ya está en ${otra.tipo} ${otra.numeroPos || ''} ${otra.ubicacion || ''}`.replace(/ +/g, ' ').trim());
     }
@@ -256,13 +263,13 @@ export async function pantallaInventario(app) {
     if (editandoId !== null) {
       cajas = cajas.map((o) => (o.id === c.id ? c : o));
       await guardarCajas(cajas);
-      aviso('Cambios guardados');
+      aviso(avisoFaltantes(c, 'Cambios guardados'));
       await terminarEdicion();
     } else {
       cajas = [...cajas, c];
       await guardarCajas(cajas);
       await db.set('kv', 'tienda', { cliente: c.cliente, tienda: c.tienda, direccion: c.direccion, region: c.region, tipo: c.tipo });
-      aviso(`Caja ${cajas.length} guardada`);
+      aviso(avisoFaltantes(c, `Caja ${cajas.length} guardada`));
       limpiarCaja();
       $('#seccion-caja')?.scrollIntoView({ behavior: 'smooth' });
     }
@@ -328,18 +335,26 @@ export async function pantallaInventario(app) {
   const lista = el('div', { class: 'lista' });
   const vacia = el('div', { class: 'vacio' }, 'Todavía no hay cajas. Completa los datos, elige POS o SSCO y toca «Guardar caja». ¿Ya tenías un Excel empezado? Toca «Cargar Excel».');
 
+  function avisoFaltantes(c, base) {
+    const f = faltantes(c);
+    return f.length ? `${base} · falta la serie de: ${f.join(', ')} (queda en rojo en la planilla)` : base;
+  }
+
   function pintarLista() {
-    contador.textContent = cajas.length === 1 ? '1 caja' : `${cajas.length} cajas`;
+    const incompletas = cajas.filter((c) => faltantes(c).length).length;
+    contador.textContent = (cajas.length === 1 ? '1 caja' : `${cajas.length} cajas`) + (incompletas ? ` · ${incompletas} con series faltantes` : '');
     vacia.hidden = cajas.length > 0;
     lista.replaceChildren(...cajas.map((c, i) => {
       const codigos = COMPONENTES.filter((n) => c.piezas?.[n] && (c.piezas[n].modelo || c.piezas[n].serie))
         .map((n) => `${etiqueta(n, c.tipo)}: ${[c.piezas[n].modelo, c.piezas[n].serie && `S/N ${c.piezas[n].serie}`].filter(Boolean).join(' · ')}`).join('\n');
       const nf = Object.keys(c.fotos || {}).length;
-      return el('button', { class: 'item' + (c.id === editandoId ? ' editando' : ''), type: 'button', onclick: () => editar(c) },
+      const faltan = faltantes(c);
+      return el('button', { class: 'item' + (c.id === editandoId ? ' editando' : '') + (faltan.length ? ' incompleta' : ''), type: 'button', onclick: () => editar(c) },
         el('span', { class: 'num' }, String(i + 1)),
         el('span', { class: 'cuerpo' },
-          el('b', {}, [c.trabajo, c.tipo + (c.numeroPos ? ` N° ${c.numeroPos}` : ''), c.ubicacion].filter(Boolean).join(' · ')),
+          el('b', {}, (faltan.length ? '⚠ ' : '') + [c.trabajo, c.tipo + (c.numeroPos ? ` N° ${c.numeroPos}` : ''), c.ubicacion].filter(Boolean).join(' · ')),
           el('span', { class: 'codigos' }, codigos || 'Sin componentes'),
+          faltan.length ? el('span', { class: 'faltan' }, faltan.map((f) => `⚠ ${f}: falta la serie`).join('\n')) : null,
           el('span', { class: 'detalle', style: 'display:block' },
             [[c.cliente, c.tienda && `N° ${c.tienda}`].filter(Boolean).join(' '), c.fecha, nf ? `📷 ${nf}` : '', c.notas, c.estado && `Estado: ${c.estado}`].filter(Boolean).join(' · '))));
     }));
@@ -424,28 +439,30 @@ export async function pantallaInventario(app) {
   // ---------- Fotos de series (se envían aparte del Excel) ----------
   async function enviarFotosSeries() {
     const conFotos = cajas.filter((c) => FotosSeries.cuantas(c) > 0);
-    if (!conFotos.length) {
-      await elegir('Fotos de series', [], { mensaje: 'Todavía no hay fotos de series guardadas.\n\nSe guardan solas cuando sacas (o eliges) la foto de la serie de un componente y luego tocas «Guardar caja».', cancelar: 'Entendido' });
+    const totalTodas = cajas.reduce((a, c) => a + FotosSeries.cuantas(c, true), 0);
+    if (!totalTodas) {
+      await elegir('Enviar fotos', [], { mensaje: 'Todavía no hay fotos guardadas.\n\nLas fotos de series se guardan solas cuando sacas (o eliges) la foto de la serie de un componente y luego tocas «Guardar caja».', cancelar: 'Entendido' });
       return;
     }
     const total = conFotos.reduce((a, c) => a + FotosSeries.cuantas(c), 0);
-    const opciones = [`Todas las cajas (${total} fotos)`, ...conFotos.map((c) => {
-      const n = FotosSeries.cuantas(c);
-      return `${c.trabajo || 'Sin trabajo'} · ${[c.tipo + (c.numeroPos ? ` N° ${c.numeroPos}` : ''), c.ubicacion].filter(Boolean).join(' · ')} (${n} ${n === 1 ? 'foto' : 'fotos'})`;
-    })];
-    const i = await elegir('Enviar fotos de series', opciones);
+    // 0: todas las fotos de una vez (series + fotos del POS); luego solo series de todas las cajas; luego cada caja.
+    const opciones = [`Todas las fotos de una vez: series y fotos del POS (${totalTodas})`];
+    if (total) opciones.push(`Solo fotos de series, todas las cajas (${total})`);
+    opciones.push(...conFotos.map((c) => `Series · ${c.trabajo || 'Sin trabajo'} · ${[c.tipo + (c.numeroPos ? ` N° ${c.numeroPos}` : ''), c.ubicacion].filter(Boolean).join(' · ')} (${FotosSeries.cuantas(c)})`));
+    const i = await elegir('Enviar fotos', opciones);
     if (i === null) return;
-    const elegidas = i === 0 ? conFotos : [conFotos[i - 1]];
-    const archivos = await conEspera('Preparando fotos…', () => FotosSeries.preparar(elegidas));
+    const todas = i === 0;
+    const elegidas = todas ? cajas : total && i === 1 ? conFotos : [conFotos[i - (total ? 2 : 1)]];
+    const archivos = await conEspera('Preparando fotos…', () => FotosSeries.preparar(elegidas, todas));
     if (!archivos.length) { aviso('No se encontraron las fotos.'); return; }
     const c0 = elegidas[0];
-    const titulo = `Fotos de series · ${[c0.cliente, c0.tienda ? `Tienda ${c0.tienda}` : ''].filter(Boolean).join(' ')} · ${archivos.length} fotos`;
+    const titulo = `${todas ? 'Fotos' : 'Fotos de series'} · ${[c0.cliente, c0.tienda ? `Tienda ${c0.tienda}` : ''].filter(Boolean).join(' ')} · ${archivos.length} fotos`;
     if (navigator.canShare?.({ files: archivos })) {
       try { await navigator.share({ files: archivos, title: titulo }); return; } catch (e) { if (e?.name === 'AbortError') return; }
     }
     // Sin «Compartir» (computador): se descargan juntas en un .zip.
     const zip = window.fflate.zipSync(Object.fromEntries(await Promise.all(archivos.map(async (f) => [f.name, new Uint8Array(await f.arrayBuffer())]))), { level: 0 });
-    descargarArchivo(zip, 'fotos_series.zip', 'application/zip');
+    descargarArchivo(zip, todas ? 'fotos.zip' : 'fotos_series.zip', 'application/zip');
   }
 
   // ---------- Retiro / Instalación ----------
@@ -489,7 +506,7 @@ export async function pantallaInventario(app) {
       el('div', { class: 'acciones', style: 'margin-bottom:10px' },
         el('button', { class: 'boton borde', type: 'button', onclick: nuevoExcel }, 'Nuevo Excel'),
         el('button', { class: 'boton borde', type: 'button', onclick: cargarExcel }, 'Cargar Excel')),
-      el('button', { class: 'boton borde ancho', type: 'button', style: 'margin-bottom:10px', onclick: enviarFotosSeries }, '📷  Enviar fotos de series'),
+      el('button', { class: 'boton borde ancho', type: 'button', style: 'margin-bottom:10px', onclick: enviarFotosSeries }, '📷  Enviar fotos'),
       vacia, lista),
     el('div', { class: 'barra-inferior' }, el('div', {}, el('button', { class: 'boton acento', type: 'button', onclick: exportar }, 'EXPORTAR EXCEL'))));
 

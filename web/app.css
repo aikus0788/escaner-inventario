@@ -110,6 +110,10 @@ button:focus-visible, .chip:focus-visible { outline: 3px solid var(--naranja); o
 .lista { display: flex; flex-direction: column; gap: 1px; border-radius: 10px; overflow: hidden; }
 .item { display: flex; gap: 10px; background: var(--blanco); padding: 12px 14px 12px 0; border: 0; text-align: left; width: 100%; cursor: pointer; }
 .item.editando { background: var(--azul-suave); }
+.item.incompleta { background: #FDECEA; }
+.item.incompleta b { color: #B3261E; }
+.item .faltan { display: block; white-space: pre-line; color: #B3261E; font-weight: 700; font-size: 13px; }
+.boton-texto.gris { color: var(--gris); }
 .item .num { width: 40px; flex: none; text-align: center; font-family: var(--mono); font-size: 12px; color: var(--gris); padding-top: 2px; }
 .item .cuerpo { flex: 1; min-width: 0; }
 .item b { display: block; }

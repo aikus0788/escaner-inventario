@@ -28,6 +28,22 @@ export const FOTOS_POS = [
   ['foto_boleta', 'Boleta POS certificado'],
   ['foto_adicional', 'Adicional'],
 ];
+/** Serie de un equipo que no la tiene: cuenta como campo completo. */
+export const NO_PRESENTE = 'No presente';
+/** Series obligatorias: POS/SSCO, pantalla, impresora, gaveta y scanner (cualquiera de los dos). */
+export const OBLIGATORIOS = [
+  [PRINCIPAL, [PRINCIPAL]], ['Pantalla', ['Pantalla']], ['Impresora', ['Impresora']], ['Gaveta', ['Gaveta']],
+  ['Scanner', ['Scanner de mano', 'Scanner de mesón']],
+];
+export const esObligatorio = (comp) => OBLIGATORIOS.some(([, cs]) => cs.includes(comp));
+/** Series obligatorias que faltan: sin texto (ni «No presente») y sin foto de la serie. */
+export function faltantes(c) {
+  const delTipo = POR_TIPO[c.tipo] || COMPONENTES;
+  return OBLIGATORIOS.filter(([, cs]) => cs.some((x) => delTipo.includes(x)))
+    .filter(([, cs]) => !cs.some((x) => (c.piezas?.[x]?.serie || '').trim() || c.fotosSeries?.[`${x}|serie`]))
+    .map(([n]) => (n === PRINCIPAL ? c.tipo || PRINCIPAL : n));
+}
+
 /** Fotos que se piden según el trabajo (Retiro: cómo quedó, dónde quedó y adicional). */
 export function fotosDe(trabajo) {
   const claves = trabajo === RETIRO ? ['foto_equipo', 'foto_lugar', 'foto_adicional']

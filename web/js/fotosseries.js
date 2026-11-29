@@ -1,5 +1,5 @@
 // Fotos usadas para leer modelo y serie: se envían aparte del Excel, con una franja que dice qué es cada una.
-import { COMPONENTES, etiqueta, leerFoto } from './base.js';
+import { COMPONENTES, FOTOS_POS, etiqueta, leerFoto } from './base.js';
 
 /** Solo las fotos de la serie de cada componente, en el orden de la caja. */
 export function ordenadas(c) {
@@ -7,7 +7,17 @@ export function ordenadas(c) {
   return Object.entries(c.fotosSeries || {}).filter(([k]) => k.endsWith('|serie')).sort(([a], [b]) => pos(a) - pos(b));
 }
 
-export const cuantas = (c) => ordenadas(c).length;
+/** Fotos del POS de la caja (cómo quedó, dónde quedó…) en el orden de la pantalla. */
+export const fotosPos = (c) => FOTOS_POS.filter(([k]) => c.fotos?.[k]).map(([k]) => [k, c.fotos[k]]);
+
+export const cuantas = (c, conFotosPos = false) => ordenadas(c).length + (conFotosPos ? fotosPos(c).length : 0);
+
+const detalleCaja = (c) => [
+  c.trabajo,
+  [c.cliente, c.tienda ? `Tienda ${c.tienda}` : ''].filter(Boolean).join(' '),
+  c.tipo + (c.numeroPos ? ` N° ${c.numeroPos}` : ''),
+  c.ubicacion, c.fecha,
+].filter(Boolean).join(' · ');
 
 export function titulos(c, clave) {
   const [comp, campo] = clave.split('|');
@@ -46,16 +56,19 @@ async function conFranja(blob, principal, detalle) {
 }
 
 /** Arma los archivos listos para enviar. */
-export async function preparar(cajas) {
+export async function preparar(cajas, conFotosPos = false) {
   const salida = [];
   for (const c of cajas) {
-    for (const [clave, id] of ordenadas(c)) {
+    // Fotos de series y, si se pidió, también las fotos del POS de la caja.
+    const lista = [...ordenadas(c).map(([k, id]) => [k, id, false]), ...(conFotosPos ? fotosPos(c).map(([k, id]) => [k, id, true]) : [])];
+    for (const [clave, id, esPos] of lista) {
       const b = await leerFoto(id);
       if (!b) continue;
-      const [p, d] = titulos(c, clave);
+      const nombreFoto = esPos ? FOTOS_POS.find(([k]) => k === clave)[1] : '';
+      const [p, d] = esPos ? [nombreFoto, detalleCaja(c)] : titulos(c, clave);
       const out = await conFranja(b, p, d);
       const n = String(salida.length + 1).padStart(2, '0');
-      const base = [c.tipo + (c.numeroPos || ''), etiqueta(clave.split('|')[0], c.tipo), clave.split('|')[1]].join('_').replace(/[^A-Za-z0-9ÁÉÍÓÚáéíóúÑñ_-]+/g, '-');
+      const base = (esPos ? [c.tipo + (c.numeroPos || ''), nombreFoto] : [c.tipo + (c.numeroPos || ''), etiqueta(clave.split('|')[0], c.tipo), clave.split('|')[1]]).join('_').replace(/[^A-Za-z0-9ÁÉÍÓÚáéíóúÑñ_-]+/g, '-');
       salida.push(new File([out], `${n}_${base}.jpg`, { type: 'image/jpeg' }));
     }
   }
