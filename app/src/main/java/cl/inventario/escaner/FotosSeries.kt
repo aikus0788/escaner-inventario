@@ -25,7 +25,19 @@ object FotosSeries {
             .sortedBy { e -> Caja.COMPONENTES.indexOf(e.key.substringBefore('|')).let { if (it < 0) 99 else it } }
             .map { it.key to it.value }
 
-    fun cuantas(c: Caja) = ordenadas(c).size
+    /** Fotos del POS de la caja (cómo quedó, dónde quedó…) en el orden de la pantalla. */
+    fun fotosPos(c: Caja): List<Pair<String, String>> =
+        Caja.FOTOS_POS.mapNotNull { (k, _) -> c.fotos[k]?.let { k to it } }
+
+    fun cuantas(c: Caja, conFotosPos: Boolean = false) = ordenadas(c).size + (if (conFotosPos) fotosPos(c).size else 0)
+
+    private fun detalleCaja(c: Caja) = listOf(
+        c.trabajo,
+        listOf(c.cliente, c.tienda.takeIf { it.isNotBlank() }?.let { "Tienda $it" }).filterNotNull().filter { it.isNotBlank() }.joinToString(" "),
+        c.tipo + (c.numeroPos.takeIf { it.isNotBlank() }?.let { " N° $it" } ?: ""),
+        c.ubicacion,
+        c.fecha,
+    ).filter { it.isNotBlank() }.joinToString(" · ")
 
     /** Texto de la franja: línea principal y detalle de la caja. */
     fun titulos(c: Caja, clave: String): Pair<String, String> {
@@ -67,12 +79,15 @@ object FotosSeries {
     }
 
     /** Arma las fotos listas para enviar de [cajas] en [carpeta]. */
-    fun preparar(ctx: Context, cajas: List<Caja>, carpeta: File): List<File> {
+    fun preparar(ctx: Context, cajas: List<Caja>, carpeta: File, conFotosPos: Boolean = false): List<File> {
         carpeta.mkdirs()
         carpeta.listFiles()?.forEach { it.delete() }
         val salida = mutableListOf<File>()
         for (c in cajas) {
-            for ((clave, nombre) in ordenadas(c)) {
+            // Fotos de series y, si se pidió, también las fotos del POS de la caja.
+            val lista = ordenadas(c).map { Triple(it.first, it.second, false) } +
+                (if (conFotosPos) fotosPos(c).map { Triple(it.first, it.second, true) } else emptyList())
+            for ((clave, nombre, esPos) in lista) {
                 val f = Fotos.archivo(ctx, nombre)
                 if (!f.exists()) continue
                 val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -80,10 +95,11 @@ object FotosSeries {
                 var m = 1
                 while (maxOf(o.outWidth, o.outHeight) / (m * 2) >= 1600) m *= 2
                 val bmp = BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = m }) ?: continue
-                val (principal, detalle) = titulos(c, clave)
+                val (principal, detalle) = if (esPos) Caja.nombreFoto(clave) to detalleCaja(c) else titulos(c, clave)
                 val marcada = conFranja(bmp, principal, detalle)
                 val n = salida.size + 1
-                val base = listOf(c.tipo + c.numeroPos, Caja.etiqueta(clave.substringBefore('|'), c.tipo), clave.substringAfter('|'))
+                val base = (if (esPos) listOf(c.tipo + c.numeroPos, Caja.nombreFoto(clave))
+                else listOf(c.tipo + c.numeroPos, Caja.etiqueta(clave.substringBefore('|'), c.tipo), clave.substringAfter('|')))
                     .joinToString("_").replace(Regex("[^A-Za-z0-9ÁÉÍÓÚáéíóúÑñ_-]+"), "-")
                 val archivo = File(carpeta, "%02d_%s.jpg".format(n, base))
                 archivo.outputStream().use { marcada.compress(Bitmap.CompressFormat.JPEG, 88, it) }

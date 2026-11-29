@@ -63,6 +63,31 @@ data class Caja(
             "foto_adicional" to "Adicional",
         )
 
+        /** Texto para una serie que el equipo no tiene: cuenta como campo completo. */
+        const val NO_PRESENTE = "No presente"
+
+        /**
+         * Series obligatorias: POS/SSCO, pantalla, impresora, gaveta y scanner (cualquiera de los dos).
+         * Solo se piden las que corresponden al tipo de caja (el SSCO no tiene gaveta).
+         */
+        val OBLIGATORIOS: List<Pair<String, List<String>>> = listOf(
+            PRINCIPAL to listOf(PRINCIPAL),
+            "Pantalla" to listOf("Pantalla"),
+            "Impresora" to listOf("Impresora"),
+            "Gaveta" to listOf("Gaveta"),
+            "Scanner" to listOf("Scanner de mano", "Scanner de mesón"),
+        )
+
+        fun esObligatorio(componente: String) = OBLIGATORIOS.any { componente in it.second }
+
+        /** Series obligatorias que faltan: sin texto (ni «No presente») y sin foto de la serie. */
+        fun faltantes(c: Caja): List<String> {
+            val delTipo = POR_TIPO[c.tipo] ?: COMPONENTES
+            return OBLIGATORIOS.filter { (_, comps) -> comps.any { it in delTipo } }
+                .filter { (_, comps) -> comps.none { comp -> c.pieza(comp).serie.isNotBlank() || c.fotosSeries.containsKey("$comp|serie") } }
+                .map { (nombre, _) -> etiqueta(nombre, c.tipo) }
+        }
+
         /** Fotos que se piden según el trabajo. */
         fun fotosDe(trabajo: String): List<Pair<String, String>> {
             val claves = when (trabajo) {

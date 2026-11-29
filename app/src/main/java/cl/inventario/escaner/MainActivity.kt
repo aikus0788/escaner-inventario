@@ -363,6 +363,13 @@ class MainActivity : AppCompatActivity() {
                 ui.serie.setText(it.serie)
             }
 
+            if (Caja.esObligatorio(nombre)) {
+                v.findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.boxSerie).hint = "N° de serie (obligatorio)"
+                v.findViewById<MaterialButton>(R.id.btnNoPresente).apply {
+                    visibility = View.VISIBLE
+                    setOnClickListener { ui.serie.setText(Caja.NO_PRESENTE); ui.stSerie.visibility = View.GONE }
+                }
+            }
             v.findViewById<MaterialButton>(R.id.btnFotoModelo).setOnClickListener { abrirCamara(clave(nombre, CAMPO_MODELO)) }
             v.findViewById<MaterialButton>(R.id.btnFotoSerie).setOnClickListener { abrirCamara(clave(nombre, CAMPO_SERIE)) }
             ui.stModelo.setOnClickListener { mostrarOpciones(clave(nombre, CAMPO_MODELO)) }
@@ -668,7 +675,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun seriesRepetidas(c: Caja): List<String> {
         val resultado = mutableListOf<String>()
-        val propias = c.piezas.filterValues { it.serie.isNotBlank() }
+        val propias = c.piezas.filterValues { it.serie.isNotBlank() && !it.serie.equals(Caja.NO_PRESENTE, true) }
         val vistas = mutableMapOf<String, String>()
         for ((nombre, p) in propias) {
             val s = p.serie.uppercase()
@@ -686,18 +693,23 @@ class MainActivity : AppCompatActivity() {
         return resultado
     }
 
+    private fun avisoFaltantes(c: Caja, base: String): String {
+        val f = Caja.faltantes(c)
+        return if (f.isEmpty()) base else "$base · falta la serie de: ${f.joinToString(", ")} (queda en rojo en la planilla)"
+    }
+
     private fun confirmarGuardado(c: Caja) {
         if (editandoId != null) {
             val i = filas.indexOfFirst { it.id == c.id }
             if (i >= 0) filas[i] = c
             almacen.guardar(filas)
-            aviso("Cambios guardados")
+            aviso(avisoFaltantes(c, "Cambios guardados"))
             terminarEdicion()
         } else {
             filas.add(c)
             almacen.guardar(filas)
             recordarTienda()
-            aviso("Caja ${filas.size} guardada")
+            aviso(avisoFaltantes(c, "Caja ${filas.size} guardada"))
             limpiarCaja()
             b.scroll.post { b.scroll.smoothScrollTo(0, b.txtSeccionCaja.top) }
         }
@@ -767,7 +779,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refrescar() {
-        b.txtCount.text = if (filas.size == 1) "1 caja" else "${filas.size} cajas"
+        val incompletas = filas.count { Caja.faltantes(it).isNotEmpty() }
+        b.txtCount.text = (if (filas.size == 1) "1 caja" else "${filas.size} cajas") +
+            (if (incompletas > 0) " · $incompletas con series faltantes" else "")
         b.txtVacio.visibility = if (filas.isEmpty()) View.VISIBLE else View.GONE
         adaptador.notifyDataSetChanged()
     }
@@ -882,41 +896,51 @@ class MainActivity : AppCompatActivity() {
 
     private fun menuFotosSeries() {
         val conFotos = filas.filter { FotosSeries.cuantas(it) > 0 }
-        if (conFotos.isEmpty()) {
+        val totalTodas = filas.sumOf { FotosSeries.cuantas(it, conFotosPos = true) }
+        if (totalTodas == 0) {
             MaterialAlertDialogBuilder(this)
-                .setTitle("Fotos de series")
-                .setMessage("Todavía no hay fotos de series guardadas.\n\nSe guardan solas cuando sacas (o eliges) la foto de la serie de un componente y luego tocas «Guardar caja».")
+                .setTitle("Enviar fotos")
+                .setMessage("Todavía no hay fotos guardadas.\n\nLas fotos de series se guardan solas cuando sacas (o eliges) la foto de la serie de un componente y luego tocas «Guardar caja».")
                 .setPositiveButton("Entendido", null)
                 .show()
             return
         }
         val total = conFotos.sumOf { FotosSeries.cuantas(it) }
-        val opciones = listOf("Todas las cajas ($total fotos)") + conFotos.map { c ->
+        // 0: todas las fotos de una vez (series + fotos del POS); 1: solo series de todas las cajas; luego, cada caja.
+        val opciones = mutableListOf("Todas las fotos de una vez: series y fotos del POS ($totalTodas)")
+        if (total > 0) opciones.add("Solo fotos de series, todas las cajas ($total)")
+        opciones.addAll(conFotos.map { c ->
             val n = FotosSeries.cuantas(c)
-            "${c.trabajo.ifEmpty { "Sin trabajo" }} · ${textoCaja(c)} ($n ${if (n == 1) "foto" else "fotos"})"
-        }
+            "Series · ${c.trabajo.ifEmpty { "Sin trabajo" }} · ${textoCaja(c)} ($n)"
+        })
         MaterialAlertDialogBuilder(this)
-            .setTitle("Enviar fotos de series")
-            .setItems(opciones.toTypedArray()) { _, i -> enviarFotosSeries(if (i == 0) conFotos else listOf(conFotos[i - 1])) }
+            .setTitle("Enviar fotos")
+            .setItems(opciones.toTypedArray()) { _, i ->
+                when {
+                    i == 0 -> enviarFotosSeries(filas.toList(), conFotosPos = true)
+                    total > 0 && i == 1 -> enviarFotosSeries(conFotos)
+                    else -> enviarFotosSeries(listOf(conFotos[i - (if (total > 0) 2 else 1)]))
+                }
+            }
             .setNegativeButton("Cancelar", null)
             .show()
     }
 
-    private fun enviarFotosSeries(cajas: List<Caja>) {
+    private fun enviarFotosSeries(cajas: List<Caja>, conFotosPos: Boolean = false) {
         val espera = MaterialAlertDialogBuilder(this)
             .setTitle("Preparando fotos…")
             .setMessage("Se agrega a cada foto el componente, la serie y los datos de la caja.")
             .setCancelable(false)
             .show()
         Thread {
-            val r = try { Result.success(FotosSeries.preparar(this, cajas, File(cacheDir, "fotos_series"))) } catch (e: Exception) { Result.failure(e) }
+            val r = try { Result.success(FotosSeries.preparar(this, cajas, File(cacheDir, "fotos_series"), conFotosPos)) } catch (e: Exception) { Result.failure(e) }
             runOnUiThread {
                 espera.dismiss()
                 r.fold({ archivos ->
                     if (archivos.isEmpty()) { aviso("No se encontraron las fotos en el teléfono."); return@fold }
                     val uris = ArrayList(archivos.map { FileProvider.getUriForFile(this, "$packageName.files", it) })
                     val c0 = cajas.first()
-                    val texto = "Fotos de series · " + listOf(c0.cliente, c0.tienda.takeIf { it.isNotBlank() }?.let { "Tienda $it" })
+                    val texto = (if (conFotosPos) "Fotos · " else "Fotos de series · ") + listOf(c0.cliente, c0.tienda.takeIf { it.isNotBlank() }?.let { "Tienda $it" })
                         .filterNotNull().filter { it.isNotBlank() }.joinToString(" ") + " · ${archivos.size} fotos"
                     val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
                         type = "image/jpeg"
@@ -1039,18 +1063,39 @@ class MainActivity : AppCompatActivity() {
             val c = filas[position]
             h.num.text = (position + 1).toString()
             h.titulo.text = listOf(c.trabajo, c.tipo + (c.numeroPos.takeIf { it.isNotEmpty() }?.let { " N° $it" } ?: ""), c.ubicacion).filter { it.isNotEmpty() }.joinToString(" · ")
-            h.codigos.text = Caja.COMPONENTES.mapNotNull { n ->
-                val p = c.piezas[n] ?: return@mapNotNull null
-                if (p.vacia()) null else "${Caja.etiqueta(n, c.tipo)}: " + listOf(p.modelo, p.serie.takeIf { it.isNotEmpty() }?.let { "S/N $it" } ?: "")
-                    .filter { it.isNotEmpty() }.joinToString(" · ")
-            }.joinToString("\n").ifEmpty { "Sin componentes" }
+            val faltan = Caja.faltantes(c)
+            val rojo = ContextCompat.getColor(h.itemView.context, R.color.rojo)
+            val texto = android.text.SpannableStringBuilder()
+            Caja.COMPONENTES.forEach { n ->
+                val p = c.piezas[n] ?: return@forEach
+                if (p.vacia()) return@forEach
+                if (texto.isNotEmpty()) texto.append("\n")
+                texto.append("${Caja.etiqueta(n, c.tipo)}: " + listOf(p.modelo, p.serie.takeIf { it.isNotEmpty() }?.let { "S/N $it" } ?: "")
+                    .filter { it.isNotEmpty() }.joinToString(" · "))
+            }
+            if (texto.isEmpty()) texto.append("Sin componentes")
+            // Series obligatorias que faltan, en rojo, una por línea.
+            faltan.forEach { f ->
+                texto.append("\n")
+                val ini = texto.length
+                texto.append("⚠ $f: falta la serie")
+                texto.setSpan(android.text.style.ForegroundColorSpan(rojo), ini, texto.length, 0)
+                texto.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), ini, texto.length, 0)
+            }
+            h.codigos.text = texto
+            h.titulo.setTextColor(if (faltan.isEmpty()) ContextCompat.getColor(h.itemView.context, R.color.tinta) else rojo)
+            if (faltan.isNotEmpty()) h.titulo.text = "⚠ " + h.titulo.text
             val tienda = listOf(c.cliente, c.tienda.takeIf { it.isNotEmpty() }?.let { "N° $it" } ?: "")
                 .filter { it.isNotEmpty() }.joinToString(" ")
             val fotos = c.fotos.size.takeIf { it > 0 }?.let { "📷 $it" } ?: ""
             h.detalle.text = listOf(tienda, c.fecha, fotos, c.notas, c.estado.takeIf { it.isNotEmpty() }?.let { "Estado: $it" } ?: "")
                 .filter { it.isNotEmpty() }.joinToString(" · ")
             h.itemView.setBackgroundColor(
-                ContextCompat.getColor(h.itemView.context, if (c.id == editandoId) R.color.linea else R.color.blanco)
+                ContextCompat.getColor(h.itemView.context, when {
+                    c.id == editandoId -> R.color.linea
+                    faltan.isNotEmpty() -> R.color.rojo_suave
+                    else -> R.color.blanco
+                })
             )
             h.itemView.setOnClickListener { editar(c) }
         }

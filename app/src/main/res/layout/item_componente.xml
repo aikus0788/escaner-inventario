@@ -54,6 +54,7 @@
         android:orientation="horizontal">
 
         <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/boxSerie"
             style="@style/Widget.Material3.TextInputLayout.OutlinedBox.Dense"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -76,4 +77,16 @@
     </LinearLayout>
 
     <TextView android:id="@+id/stSerie" style="@style/Estado" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnNoPresente"
+        style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="40dp"
+        android:minHeight="0dp"
+        android:paddingHorizontal="4dp"
+        android:text="Sin serie → «No presente»"
+        android:textColor="@color/gris"
+        android:textSize="13sp"
+        android:visibility="gone" />
 </LinearLayout>

@@ -10,4 +10,5 @@
     <color name="gris">#5C6170</color>
     <color name="linea">#D6D9E2</color>
     <color name="rojo">#B3261E</color>
+    <color name="rojo_suave">#FDECEA</color>
 </resources>

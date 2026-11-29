@@ -452,7 +452,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
                 android:layout_marginBottom="10dp"
-                android:text="📷  Enviar fotos de series"
+                android:text="📷  Enviar fotos"
                 android:textColor="@color/verde"
                 app:cornerRadius="8dp"
                 app:strokeColor="@color/verde" />
